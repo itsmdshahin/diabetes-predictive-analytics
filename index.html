@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glucose forecast demo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f8;color:#17262e;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:32px 20px}h1{font-size:28px;line-height:1.2;margin:0 0 6px}p{margin:0 0 20px}
+.muted{color:#51636d}fieldset{border:0;padding:0;margin:0 0 16px}legend{font-weight:600;margin-bottom:8px}
+label{display:inline-flex;gap:8px;align-items:center;margin:0 20px 8px 0;cursor:pointer}
+button{font:inherit;font-weight:600;color:#fff;background:#0b6072;border:0;border-radius:6px;padding:11px 20px;cursor:pointer}
+button:hover{background:#084c5a}button:disabled{opacity:.6}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #e0a526;outline-offset:2px}
+#result{margin-top:24px}#alert{padding:14px 16px;border-radius:6px;font-weight:600;margin-bottom:20px}
+.low{background:#fbe3df;color:#8a1f11}.ok{background:#dff0e6;color:#17573a}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #d3dce0}
+td:nth-child(2){font-size:20px;font-weight:600}pre{overflow:auto;background:#e8edef;padding:14px;border-radius:6px;font-size:13px}details{margin:20px 0}summary{cursor:pointer}
+</style></head><body><main>
+<h1>Glucose forecast demo</h1>
+<p class="muted">Two hours of made-up sensor readings go in. The model predicts the next 30 and 60 minutes.</p>
+<fieldset><legend>Choose an example</legend>
+<label><input type="radio" name="ex" value="falling" checked>Falling glucose</label>
+<label><input type="radio" name="ex" value="steady">Steady glucose</label>
+<label><input type="radio" name="ex" value="rising">Rising glucose</label></fieldset>
+<button id="go">Run forecast</button>
+<section id="result" aria-live="polite" hidden><div id="alert"></div>
+<p class="muted" id="sent"></p>
+<table><thead><tr><th>Time</th><th>Glucose (mg/dL)</th><th>90% range (mg/dL)</th><th>mmol/L</th></tr></thead><tbody id="rows"></tbody></table>
+<details><summary>Full JSON answer</summary><pre id="json"></pre></details></section>
+<p class="muted" style="margin-top:28px">Research prototype, not a medical device. Do not use it to change treatment. The model runs in your browser and this page does not contact AWS.</p>
+</main><script src="demo/model.js"></script><script>
+const $=i=>document.getElementById(i);
+const EXAMPLES={falling:[170,160,148,136,124,112,100,89,79],steady:[118,120,119,121,122,120,119,121,120],rising:[110,118,129,142,156,171,185,198,209]};
+let model;
+const readText=async n=>{const r=await fetch("serving/model/"+n);if(!r.ok)throw Error(n);return r.text()};
+$("go").onclick=async()=>{const b=$("go");b.disabled=true;b.textContent=model?"Running…":"Loading the model…";
+ try{model??=await loadModel(readText);
+  const g=EXAMPLES[document.querySelector("[name=ex]:checked").value],a=forecast(model,g,10),l=a.low_within_30min;
+  $("alert").className=l.alert?"low":"ok";
+  $("alert").textContent=(l.alert?"Low glucose alert":"No low glucose alert")+` (chance of a low within 30 minutes: ${(l.probability*100).toFixed(1)}%)`;
+  $("sent").textContent="Readings used, every 15 minutes up to 10:00: "+g.join(", ");
+  const row=(t,f)=>`<tr><td>${t}</td><td>${f.mg_dl}</td><td>${f.low_90} to ${f.high_90}</td><td>${f.mmol_l}</td></tr>`;
+  $("rows").innerHTML=`<tr><td>Now</td><td>${a.current_mg_dl}</td><td></td><td>${(a.current_mg_dl/18).toFixed(1)}</td></tr>`+row("In 30 minutes",a.forecast_30min)+row("In 60 minutes",a.forecast_60min);
+  $("json").textContent=JSON.stringify(a,null,1);
+ }catch(e){$("alert").className="low";$("alert").textContent="The forecast did not run. Check your internet connection, then try again.";$("rows").innerHTML=$("sent").textContent=$("json").textContent=""}
+ $("result").hidden=false;b.disabled=false;b.textContent="Run forecast"};
+</script></body></html>

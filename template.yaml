@@ -1,0 +1,118 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Cloud AI framework for continuous glucose management (research prototype), London region, Figure 4.1 part B
+Resources:
+  # ---- API Gateway: IAM sign-in, TLS, rate limit
+  Api:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: v1
+      Auth: { DefaultAuthorizer: AWS_IAM }
+      MethodSettings: [{ ResourcePath: "/*", HttpMethod: "*", ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 }]
+
+  # ---- AWS Lambda: LightGBM container
+  Forecast:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      MemorySize: 1024
+      Timeout: 20
+      Architectures: [x86_64]
+      Environment: { Variables: { MODEL_BUCKET: !Ref Models, STATE_TABLE: !Ref State } }
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - { Effect: Allow, Action: [dynamodb:GetItem, dynamodb:PutItem], Resource: !GetAtt State.Arn }
+            - { Effect: Allow, Action: s3:GetObject, Resource: [!Sub "${Models.Arn}/registry/*", !Sub "${Models.Arn}/releases/*"] }
+            - { Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt Models.Arn }
+      Events:
+        Predict: { Type: Api, Properties: { RestApiId: !Ref Api, Path: /forecast, Method: post } }
+    Metadata: { Dockerfile: Dockerfile, DockerContext: ./serving, DockerTag: v1 }
+
+  # ---- DynamoDB: pseudonymous state for the adaptive intervals, deleted 30 days after the last use
+  State:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: patient, AttributeType: S }]
+      KeySchema: [{ AttributeName: patient, KeyType: HASH }]
+      SSESpecification: { SSEEnabled: true }                       # AWS-managed KMS key (no monthly fee)
+      TimeToLiveSpecification: { AttributeName: expires, Enabled: true }
+
+  # ---- S3 + registry: versioned data and models, KMS encryption, TLS only
+  Models:
+    Type: AWS::S3::Bucket
+    Properties:
+      VersioningConfiguration: { Status: Enabled }
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ BucketKeyEnabled: true, ServerSideEncryptionByDefault: { SSEAlgorithm: "aws:kms" } }] }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+  ModelsPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref Models
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Deny, Principal: "*", Action: "s3:*", Resource: [!GetAtt Models.Arn, !Sub "${Models.Arn}/*"], Condition: { Bool: { "aws:SecureTransport": "false" } } }
+
+  # ---- SageMaker: scheduled retraining. The schedule is OFF so that it cannot use credits by itself.
+  Retrain:
+    Type: AWS::Serverless::Function
+    Properties:
+      PackageType: Image
+      MemorySize: 256
+      Timeout: 60
+      Architectures: [x86_64]
+      Environment: { Variables: { MODEL_BUCKET: !Ref Models, TRAINING_ROLE: !GetAtt TrainingRole.Arn } }
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - { Effect: Allow, Action: "sagemaker:CreateTrainingJob", Resource: !Sub "arn:${AWS::Partition}:sagemaker:${AWS::Region}:${AWS::AccountId}:training-job/glucose-cw2-*" }
+            - { Effect: Allow, Action: "iam:PassRole", Resource: !GetAtt TrainingRole.Arn, Condition: { StringEquals: { "iam:PassedToService": sagemaker.amazonaws.com } } }
+            - { Effect: Allow, Action: "lambda:GetFunction", Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${AWS::StackName}-Retrain-*" }
+      Events:
+        Monthly: { Type: Schedule, Properties: { Schedule: "cron(0 3 1 * ? *)", Enabled: false } }
+    Metadata: { Dockerfile: Dockerfile, DockerContext: ./training, DockerTag: v1 }
+  TrainingRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: sagemaker.amazonaws.com }, Action: "sts:AssumeRole" }]
+      Policies:
+        - PolicyName: training
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: s3:GetObject, Resource: !Sub "${Models.Arn}/data/*" }
+              - { Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt Models.Arn }
+              - { Effect: Allow, Action: s3:PutObject, Resource: [!Sub "${Models.Arn}/candidates/*", !Sub "${Models.Arn}/training-output/*"] }   # never releases/ or registry/
+              - { Effect: Allow, Action: ecr:GetAuthorizationToken, Resource: "*" }
+              - { Effect: Allow, Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability], Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/*" }
+              - { Effect: Allow, Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents, logs:DescribeLogStreams], Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/sagemaker/*" }
+
+  # ---- CloudWatch: logs and alarms for errors, coverage, drift and lost patient state
+  ForecastLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/${Forecast}", RetentionInDays: 30 }
+  RetrainLogs:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: !Sub "/aws/lambda/${Retrain}", RetentionInDays: 30 }
+  ErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties: { AlarmDescription: Forecast function errors, Namespace: AWS/Lambda, MetricName: Errors, Dimensions: [{ Name: FunctionName, Value: !Ref Forecast }], Statistic: Sum, Period: 300, EvaluationPeriods: 1, Threshold: 1, ComparisonOperator: GreaterThanOrEqualToThreshold, TreatMissingData: notBreaching }
+  CoverageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties: { AlarmDescription: "Fewer than 85% of 30-minute outcomes fell inside the 90% interval over one day", Namespace: GlucoseForecast, MetricName: Coverage30, Dimensions: [{ Name: Service, Value: forecast }], Statistic: Average, Period: 86400, EvaluationPeriods: 1, Threshold: 0.85, ComparisonOperator: LessThanThreshold, TreatMissingData: notBreaching }
+  DriftAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties: { AlarmDescription: "Intervals had to be widened far beyond calibration: patients differ from the training cohorts, review the model", Namespace: GlucoseForecast, MetricName: Alpha30, Dimensions: [{ Name: Service, Value: forecast }], Statistic: Average, Period: 86400, EvaluationPeriods: 1, Threshold: 0.03, ComparisonOperator: LessThanThreshold, TreatMissingData: notBreaching }
+  StateAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties: { AlarmDescription: "DynamoDB state unavailable: the fixed interval was used instead", Namespace: GlucoseForecast, MetricName: StateErrors, Dimensions: [{ Name: Service, Value: forecast }], Statistic: Sum, Period: 300, EvaluationPeriods: 1, Threshold: 1, ComparisonOperator: GreaterThanOrEqualToThreshold, TreatMissingData: notBreaching }
+Outputs:
+  Url: { Value: !Sub "https://${Api}.execute-api.${AWS::Region}.amazonaws.com/v1/forecast" }
+  FunctionName: { Value: !Ref Forecast }
+  RetrainFunction: { Value: !Ref Retrain }
+  ModelBucket: { Value: !Ref Models }
+  StateTable: { Value: !Ref State }

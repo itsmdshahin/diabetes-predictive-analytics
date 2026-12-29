@@ -1,0 +1,15 @@
+{
+ "version": "1.0.0",
+ "files": {
+  "point_30.txt": "b4eb539e96b5a14793b9ac49fb244d51bfc39a17a1af018e2586cf1bc4e38c9f",
+  "point_60.txt": "d60f0c059fce6810fa0e784f7b410d15eb14c3277f217473f5835dd24862dbcc",
+  "q05_30.txt": "dadd608e642c896be5c7918ef76dcaf6691220fc278edf9e8b125f6af8828b31",
+  "q95_30.txt": "23f58117618d4a5784c10aac1a6be0caecda841e81b6ed03aa1e7cf1ff79d9ba",
+  "q05_60.txt": "4551d89020323d1bd18b6c6f3d6bedd29286baebaad984d6e54885ccf4f4ad4e",
+  "q95_60.txt": "b86d3e16bea2996bae8e9564d1f3aa9390803e12837dd5ac07a315ddc2314f7a",
+  "alert.txt": "ac54a2d94c879cfa40d387fabb7725ed9b31052d19867b98756bf6f1b5d50fba",
+  "config.json": "27ef96a2434eb62ce6ccf1cdb5fe365e4f9bcbe2151697adc044900dab02e242",
+  "calibration.npz": "2c4cf995f2f4fced47c1c00d89e59343ebb6bafa7764657d0327018527b46eb3",
+  "metrics.json": "6670cba02ab15054b082def3526bbf03548977703295901bf3cccd2d23444baf"
+ }
+}

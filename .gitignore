@@ -1,0 +1,6 @@
+__pycache__/
+.venv/
+.aws-sam/
+*.zip
+*.csv
+samconfig.toml

@@ -1,0 +1,4 @@
+{
+ "min": {"adaptive_coverage_30": 88, "adaptive_coverage_60": 88, "worst_patient_coverage_30": 85, "worst_patient_coverage_60": 85, "alert_episode_recall": 85},
+ "max": {"rmse_30": 24.4, "rmse_60": 38.9, "adaptive_coverage_30": 92, "adaptive_coverage_60": 92}
+}

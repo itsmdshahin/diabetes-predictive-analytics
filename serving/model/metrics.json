@@ -1,0 +1,33 @@
+{
+ "rmse_30": 23.890265056875773,
+ "persistence_rmse_30": 27.42551849626384,
+ "split_coverage_30": 82.79732050548118,
+ "adaptive_coverage_30": 89.92028162034228,
+ "worst_patient_coverage_30": 89.42343004039662,
+ "mean_alpha_30": 0.05219124934849786,
+ "rmse_60": 38.1184304657445,
+ "persistence_rmse_60": 43.320300884531925,
+ "split_coverage_60": 83.8991088288319,
+ "adaptive_coverage_60": 89.81134171244992,
+ "worst_patient_coverage_60": 88.81920561062783,
+ "mean_alpha_60": 0.059480388680503406,
+ "alert_window_recall": 67.17262670439928,
+ "alert_episode_recall": 89.27507447864946,
+ "uk_participants": 37,
+ "uk_windows": 468148,
+ "gate": {
+  "passed": true,
+  "checks": {
+   "adaptive_coverage_30 >= 88": true,
+   "adaptive_coverage_60 >= 88": true,
+   "worst_patient_coverage_30 >= 85": true,
+   "worst_patient_coverage_60 >= 85": true,
+   "alert_episode_recall >= 85": true,
+   "rmse_30 <= 24.4": true,
+   "rmse_60 <= 38.9": true,
+   "adaptive_coverage_30 <= 92": true,
+   "adaptive_coverage_60 <= 92": true,
+   "rmse_30 beats persistence": true
+  }
+ }
+}
