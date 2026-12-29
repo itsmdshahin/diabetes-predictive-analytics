@@ -8,6 +8,7 @@ Research prototype of Figure 4.1, London region (eu-west-2). Not a medical devic
 | Approve and release | `registry.py approve`: a named person confirms; SHA-256 values are recorded and checked |
 | API Gateway | `template.yaml`: IAM sign-in, TLS, 5 requests per second |
 | AWS Lambda | `serving/app.py`: forecast, interval, alert probability |
+| Display (demo only) | `preview/`: opening the API address in a browser shows a page that runs three made-up examples on AWS |
 | DynamoDB | adaptive interval state under a hashed reference, deleted about 30 days after last use |
 | S3 + registry | versioned, KMS-encrypted bucket: `candidates/`, `releases/`, `registry/`, `data/` |
 | SageMaker | `training/launch.py` starts a job limited to one hour. The monthly schedule is OFF |
@@ -18,12 +19,12 @@ Research prototype of Figure 4.1, London region (eu-west-2). Not a medical devic
   least 85%, at least 85% of low episodes caught. Version 1.0.0 passes. Change them in `gate.json`.
 - KMS uses the AWS-managed keys, which have no monthly fee. "Signed model version" means a recorded reviewer plus
   SHA-256 checks, not a KMS digital signature.
-- The CGM device or app, and the display for patients and staff, are outside the code. `test_live.py` plays the device.
+- The CGM device or app, and a real display for patients and staff, are outside the code. `test_live.py` plays the device.
 - Any signed-in caller with permission can send any patient_ref. A real service must tie each caller to its patients.
 
 ## Demo page
 `index.html` runs the same model files in the browser on three made-up examples, with the fixed 90% range. It does not
-use AWS; the AWS API accepts only signed requests. Show it locally with `python demo/preview.py`. `demo/check.py` checks
+use AWS. The page in `preview/` does: it is public, but `POST /forecast` accepts only signed requests. Show it locally with `python demo/preview.py`. `demo/check.py` checks
 that the browser version gives the same answers as `serving/app.py`.
 
 ## Test on this computer

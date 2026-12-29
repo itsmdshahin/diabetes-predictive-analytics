@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glucose forecast on AWS</title>
+<meta name="description" content="Coursework prototype: a glucose forecasting model running on AWS Lambda, shown with made-up readings.">
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f7;--card:#fff;--ink:#14242b;--soft:#51636c;--line:#d5dee2;--accent:#0b6072;--on:#fff;--data:#1f6fc4;--low:#8f2413;--lowbg:#fbe6e2;--ok:#17573a;--okbg:#e0f1e7}
+@media(prefers-color-scheme:dark){:root{--bg:#10191d;--card:#18252b;--ink:#e8eff1;--soft:#a3b5bd;--line:#31434b;--accent:#7cc7d6;--on:#0b1b20;--data:#6fb0f2;--low:#ffc0b3;--lowbg:#472019;--ok:#a9e3c2;--okbg:#173a29}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+main{max-width:860px;margin:auto;padding:40px 20px 48px}h1{font-size:clamp(26px,5vw,36px);line-height:1.15;letter-spacing:-.01em;margin:0 0 8px;text-wrap:balance}
+h2{font-size:18px;margin:0 0 4px}p{margin:0;max-width:65ch}.soft{color:var(--soft)}
+fieldset{border:0;padding:0;margin:28px 0 16px;min-width:0}legend{font-weight:600;padding:0;margin-bottom:8px}
+.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.opts label{display:block;position:relative;cursor:pointer}
+.opts input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}
+.opts span{display:block;height:100%;padding:12px 14px;background:var(--card);border:2px solid var(--line);border-radius:8px;font-weight:600}
+.opts small{display:block;font-weight:400;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.opts input:checked+span{border-color:var(--accent)}.opts input:hover+span{border-color:var(--soft)}.opts input:checked:hover+span{border-color:var(--accent)}
+button{font:inherit;font-weight:600;color:var(--on);background:var(--accent);border:0;border-radius:8px;padding:12px 24px;min-height:48px;cursor:pointer}
+button:hover{filter:brightness(1.1)}button:disabled{opacity:.65;cursor:progress}
+:is(button,summary):focus-visible,.opts input:focus-visible+span{outline:3px solid #d99a1c;outline-offset:2px}
+#status{min-height:24px;margin:10px 0 14px}
+#result{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+#alert{display:flex;gap:12px;align-items:center;padding:14px 16px;border-radius:8px;margin-bottom:22px}#alert svg{flex:none}#alert b{display:block;font-size:18px;line-height:1.3}
+.low{background:var(--lowbg);color:var(--low)}.ok{background:var(--okbg);color:var(--ok)}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:0 0 24px}.nums dt{color:var(--soft);font-size:15px}.nums dd{margin:0}
+.nums strong{font-size:clamp(26px,6vw,34px);line-height:1.2;font-weight:650}.nums small{display:block;color:var(--soft);font-size:14px}
+#chart{position:relative;margin-top:8px}#chart svg{display:block;width:100%;height:auto;font-size:13px}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--card);border-radius:6px;padding:6px 10px;font-size:14px;line-height:1.35;white-space:nowrap}
+details{margin-top:16px;border-top:1px solid var(--line);padding-top:14px}summary{cursor:pointer;font-weight:600}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin-top:8px;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 12px 7px 0;border-bottom:1px solid var(--line)}
+pre{overflow:auto;font-size:13px;margin:8px 0 0}footer{margin-top:28px;font-size:15px;display:grid;gap:10px}a{color:var(--accent)}
+@media(max-width:560px){main{padding-top:28px}.opts{grid-template-columns:1fr;gap:8px}.nums{gap:10px}#result{padding:16px}button{width:100%}}
+</style></head><body><main>
+<h1>Glucose forecast on AWS</h1>
+<p class="soft">Choose two hours of made-up sensor readings. The model on AWS predicts glucose for the next 30 and 60 minutes and warns of a possible low.</p>
+<fieldset><legend>Example readings</legend><div class="opts">
+<label><input type="radio" name="ex" value="falling" checked><span>Falling<small>170 down to 79 mg/dL</small></span></label>
+<label><input type="radio" name="ex" value="steady"><span>Steady<small>around 120 mg/dL</small></span></label>
+<label><input type="radio" name="ex" value="rising"><span>Rising<small>110 up to 209 mg/dL</small></span></label></div></fieldset>
+<button id="go">Run forecast</button>
+<p id="status" class="soft" role="status"></p>
+<section id="result" aria-label="Forecast" hidden>
+<div id="alert"></div>
+<dl class="nums" id="nums"></dl>
+<h2>Glucose over time</h2><p class="soft">mg/dL. Solid line: readings. Dashed line: forecast, with its 90% range.</p>
+<div id="chart"></div>
+<details><summary>Show as a table</summary><div class="scroll"><table><thead><tr><th>Time</th><th>Type</th><th>mg/dL</th><th>90% range</th></tr></thead><tbody id="rows"></tbody></table></div></details>
+<details><summary>Show the full answer from AWS</summary><pre id="json"></pre></details>
+</section>
+<footer class="soft"><p><strong>Research prototype, not a medical device.</strong> Do not use it to change treatment.</p>
+<p>Each run calls a LightGBM model on AWS Lambda in London (eu-west-2). Visitors can run only these examples; sending other readings to the API needs a signed AWS request. <a href="https://github.com/itsmdshahin/diabetes-predictive-analytics">See the code on GitHub</a></p></footer>
+</main><script>
+const $=i=>document.getElementById(i),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const ICON={low:'<path d="M12 3 22 20H2Z"/><path d="M12 10v4M12 17v.1"/>',ok:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'};
+let points=[];
+async function ask(name){
+  for(let i=0;;i++){
+    const r=await fetch("preview/"+name).catch(()=>null);
+    if(r&&r.ok)return r.json();
+    if(i===3)throw Error("no answer");
+    $("status").textContent="AWS is busy or still starting. Trying again…";await wait(2500);
+  }
+}
+function draw(){
+  const box=$("chart"),W=box.clientWidth;if(!points.length||!W)return;
+  const H=W<520?270:310,L=38,R=14,T=14,B=30,max=Math.ceil((Math.max(...points.map(p=>p.hi??p.y))+10)/50)*50;
+  const x=m=>L+(m+120)/180*(W-L-R),y=v=>T+(max-v)/(max-30)*(H-T-B),path=a=>a.map((p,i)=>(i?"L":"M")+x(p.m)+" "+y(p.y)).join("");
+  const seen=points.filter(p=>p.m<=0),next=points.filter(p=>p.m>=0),ticks=[];for(let v=50;v<=max;v+=50)ticks.push(v);
+  const text=(X,Y,s,a="start")=>`<text x="${X}" y="${Y}" text-anchor="${a}" fill="var(--soft)">${s}</text>`;
+  box.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Line chart of the readings and the forecast. The table below has the same numbers.">
+${ticks.map(v=>`<path d="M${L} ${y(v)}H${W-R}" stroke="var(--line)"/>`+text(L-8,y(v)+4,v,"end")).join("")}
+${[-120,-60,0,60].map(m=>text(x(m),H-8,m?points.find(p=>p.m===m).t:"10:00 (now)",m===60?"end":m===-120?"start":"middle")).join("")}
+<path d="M${x(0)} ${T}V${H-B}" stroke="var(--soft)" stroke-dasharray="2 4"/>
+<path d="M${L} ${y(70)}H${W-R}" stroke="var(--low)" stroke-width="1.5"/><text x="${L+6}" y="${y(70)+16}" fill="var(--low)">Low: below 70</text>
+${next.filter(p=>p.lo).map(p=>`<path d="M${x(p.m)} ${y(p.lo)}V${y(p.hi)}M${x(p.m)-7} ${y(p.lo)}h14M${x(p.m)-7} ${y(p.hi)}h14" stroke="var(--data)" stroke-width="2" fill="none"/>`).join("")}
+<path d="${path(seen)}" fill="none" stroke="var(--data)" stroke-width="2.5" stroke-linejoin="round"/><path d="${path(next)}" fill="none" stroke="var(--data)" stroke-width="2.5" stroke-dasharray="6 5"/>
+${points.map(p=>`<circle cx="${x(p.m)}" cy="${y(p.y)}" r="${p.lo?6:4}" fill="${p.lo?"var(--card)":"var(--data)"}" stroke="${p.lo?"var(--data)":"var(--card)"}" stroke-width="${p.lo?2.5:2}"/>`).join("")}
+</svg><div id="tip" hidden></div>`;
+  const tip=$("tip");
+  box.onpointermove=box.onpointerdown=e=>{
+    const X=e.clientX-box.getBoundingClientRect().left,p=points.reduce((a,b)=>Math.abs(x(b.m)-X)<Math.abs(x(a.m)-X)?b:a);
+    tip.innerHTML=`${p.t} ${p.lo?"forecast":"reading"}<br><b>${p.y} mg/dL</b>${p.lo?`<br>${p.lo} to ${p.hi}`:""}`;tip.hidden=false;
+    tip.style.left=Math.max(0,Math.min(W-tip.offsetWidth,x(p.m)-tip.offsetWidth/2))+"px";
+    const up=y(p.hi??p.y)-tip.offsetHeight-12;tip.style.top=(up<0?y(p.lo??p.y)+12:up)+"px"};
+  box.onpointerleave=()=>tip.hidden=true;
+}
+function show({sent,answer:a},ms){
+  const l=a.low_within_30min,k=l.alert?"low":"ok",f=[[30,"10:30",a.forecast_30min],[60,"11:00",a.forecast_60min]],pc=l.probability*100;
+  $("alert").className=k;
+  $("alert").innerHTML=`<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg><div><b>${l.alert?"Low glucose alert":"No low glucose alert"}</b>Chance of a low within 30 minutes: ${pc<1?"less than 1":Math.round(pc)}%</div>`;
+  const num=(t,v,s)=>`<div><dt>${t}</dt><dd><strong>${Math.round(v)}</strong><small>${s}</small></dd></div>`;
+  $("nums").innerHTML=num("Now",a.current_mg_dl,"mg/dL")+f.map(([m,,o])=>num(`In ${m} minutes`,o.mg_dl,`${Math.round(o.low_90)} to ${Math.round(o.high_90)} mg/dL`)).join("");
+  points=sent.map((s,i)=>({m:15*(i-8),t:s.t.slice(11,16),y:s.mg_dl})).concat(f.map(([m,t,o])=>({m,t,y:o.mg_dl,lo:o.low_90,hi:o.high_90})));
+  $("rows").innerHTML=points.map(p=>`<tr><td>${p.t}</td><td>${p.lo?"Forecast":"Reading"}</td><td>${p.y}</td><td>${p.lo?`${p.lo} to ${p.hi}`:""}</td></tr>`).join("");
+  $("json").textContent=JSON.stringify(a,null,1);$("result").hidden=false;draw();
+  $("status").textContent=`Answered by AWS in ${(ms/1000).toFixed(1)} seconds, including the internet trip.`;
+}
+async function run(){
+  const b=$("go");if(b.disabled)return;b.disabled=true;b.textContent="Running on AWS…";$("status").textContent="The first run can take about 10 seconds while AWS starts the model.";
+  const t=performance.now();
+  try{show(await ask(document.querySelector("[name=ex]:checked").value),performance.now()-t)}
+  catch(e){$("result").hidden=true;$("status").textContent="AWS did not answer. Wait a minute, then click Run forecast again."}
+  b.disabled=false;b.textContent="Run forecast";
+}
+$("go").onclick=run;
+document.querySelectorAll("[name=ex]").forEach(r=>r.onchange=()=>{$("result").hidden=true;$("status").textContent=""});
+addEventListener("resize",draw);
+</script></body></html>
